@@ -55,17 +55,14 @@ def sh(*a):
     subprocess.run(a, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def install(engine):
-    os.makedirs(BIN, exist_ok=True)
-    status["step"] = "Downloading Hive Server…"
-    get(f"{RELEASES}/hive-server-linux-{ARCH}", f"{BIN}/hive-server")
-    # Both AIs are installed, so the owner can sign in to either from the dashboard; `engine` is the one Hive starts with.
-    status["step"] = "Downloading Claude Code…"
+def claude():
     ver = get(f"{CLAUDE}/latest").decode().strip()
     plat = f"linux-{'arm64' if ARCH == 'aarch64' else 'x64'}"
     p = json.loads(get(f"{CLAUDE}/{ver}/manifest.json"))["platforms"][plat]
     get(f"{CLAUDE}/{ver}/{plat}/{p.get('binary', 'claude')}", f"{BIN}/claude", p["checksum"])
-    status["step"] = "Downloading Codex…"
+
+
+def codex():
     tgz = get(f"https://github.com/openai/codex/releases/latest/download/codex-{ARCH}-unknown-linux-musl.tar.gz")
     with tempfile.TemporaryDirectory() as d:
         f = os.path.join(d, "codex.tgz")
@@ -73,10 +70,28 @@ def install(engine):
         with tarfile.open(f) as t:
             member = next(m for m in t.getmembers() if m.isfile())
             src = t.extractfile(member).read()
-        open(f"{BIN}/codex.part", "wb").write(src)
-        os.chmod(f"{BIN}/codex.part", 0o755)
-        os.replace(f"{BIN}/codex.part", f"{BIN}/codex")
-    open(f"{STATE}/engine", "w").write(engine)
+    open(f"{BIN}/codex.part", "wb").write(src)
+    os.chmod(f"{BIN}/codex.part", 0o755)
+    os.replace(f"{BIN}/codex.part", f"{BIN}/codex")
+
+
+def install(engine):
+    os.makedirs(BIN, exist_ok=True)
+    status["step"] = "Downloading Hive Server…"
+    get(f"{RELEASES}/hive-server-linux-{ARCH}", f"{BIN}/hive-server")
+    # Both AIs are installed, so the owner can sign in to either from the dashboard; `engine` is the one Hive starts with.
+    # One AI failing to download doesn't stop setup: the dashboard offers whichever is installed.
+    got = []
+    for name, fetch in (("claude", claude), ("codex", codex)):
+        status["step"] = f"Downloading {'Claude Code' if name == 'claude' else 'Codex'}…"
+        try:
+            fetch()
+            got.append(name)
+        except Exception as e:
+            log(f"{name}: {e}")
+    if not got:
+        raise RuntimeError("Couldn't download Claude Code or Codex.")
+    open(f"{STATE}/engine", "w").write(engine if engine in got else got[0])
     status["step"] = "Starting Hive Server…"
     if subprocess.run(["id", "-u", "hive"], capture_output=True).returncode:
         sh("useradd", "--system", "--home-dir", STATE, "--shell", "/usr/sbin/nologin", "hive")
