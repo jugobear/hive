@@ -96,6 +96,9 @@ button.tag:hover { color:var(--fg); } .tag.ok { color:var(--good); } .tag.warn {
 .box textarea { flex:1; min-width:0; height:28px; max-height:200px; padding:2px 0; margin:4px 0; border:0; resize:none; background:none; font-size:16px; line-height:24px; }
 #send { flex:none; width:36px; height:36px; border-radius:50%; background:var(--honey); color:var(--ink); display:grid; place-items:center; transition:background-color .12s, color .12s; }
 #send:hover { background:var(--honey-hover); } #send svg { width:17px; height:17px; } #send:disabled { background:var(--surface-3); color:var(--faint); cursor:default; }
+.acct { margin:0 0 8px; padding:14px 16px; border-radius:16px; background:var(--honey-surface); border:1px solid var(--line-strong); font-size:14.5px; }
+.acct b { display:block; font-weight:650; } .acct p { margin:2px 0 10px; color:var(--muted); } .acct .add { margin:10px 0 0; } .acct .err { color:var(--alert); }
+.acct-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:6px; } .acct-row code { font:600 15px var(--mono); letter-spacing:.06em; color:var(--fg); }
 #note { padding:8px 18px 0; font-size:13px; color:var(--alert); } #note:empty { display:none; }
 
 .add { display:flex; gap:8px; margin:4px 0 8px; }
@@ -159,6 +162,7 @@ button.tag:hover { color:var(--fg); } .tag.ok { color:var(--good); } .tag.warn {
   </header>
   <div id="scroll"><div class="col" id="view"></div></div>
   <form id="ask">
+    <div id="account"></div>
     <div id="inbox"></div>
     <div id="need" hidden></div>
     <div id="attachments"></div><input id="files" type="file" multiple hidden><div class="box"><button id="attach" type="button" class="btn" aria-label="Attach pictures or files">＋</button><textarea id="prompt" rows="1" placeholder="Ask Orchestrator…" aria-label="Message"></textarea><button id="send" aria-label="Send" disabled><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button></div>
@@ -223,6 +227,7 @@ function renderTop() {
   const waiting = view === 'chat' && !chat ? state.tasks.filter(x => x.status === 'needs') : [];
   $('#inbox').innerHTML = waiting.slice(0, 2).map(x => `<button type="button" class="ask" onclick="go('chat',${x.id})"><b>${esc(x.title)}</b><span>${esc(x.need || 'Needs you')}</span></button>`).join('')
     + (waiting.length > 2 ? `<button type="button" class="btn" onclick="document.body.classList.add('menu')">${waiting.length - 2} more need you</button>` : '');
+  renderAccount();
   $('#ask').hidden = view !== 'chat'; $('#prompt').placeholder = chat ? 'Reply…' : 'Ask Orchestrator…';
   $('#view').classList.toggle('wide', view === 'screen' || view === 'rules');
 }
@@ -471,7 +476,7 @@ $('#ask').onsubmit = e => {
     }
   });
 };
-Object.assign(window, { showMore: () => { shown += 80; renderSide(); }, go, addRule, delRule, opened, renderSide, loadOlder, setRulesTab, setRulesScope, setRulesQuery, reinstallServer });
+Object.assign(window, { accountLogin, accountCode, showMore: () => { shown += 80; renderSide(); }, go, addRule, delRule, opened, renderSide, loadOlder, setRulesTab, setRulesScope, setRulesQuery, reinstallServer });
 $('#drop').onclick = async () => { await api(`/api/tasks/${chat}/drop`, {}).catch(e => note(e.message)); tick(); };
 $('#home').onclick = () => go('chat');
 $('#menu').onclick = () => document.body.classList.add('menu');
@@ -487,9 +492,44 @@ $('#find').onkeydown = e => {
 addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.body.classList.add('menu'); $('#find').focus(); } });
 if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('.find kbd').textContent = 'Ctrl K';
 
+// A new Hive Server (like the free Oracle one set up from the phone) has Claude Code and Codex installed but signed in to
+// neither: until one is, the Orchestrator's chat leads with signing in, right here.
+let accounts = null, accountSig = '', accountBusy = '';
+async function checkAccounts(force) {
+  if (!force && accounts?.accounts?.some(a => a.signed_in)) return;
+  try { accounts = await api('/api/accounts'); } catch { return; }
+  const signed = accounts.accounts.find(a => a.signed_in);
+  if (signed && !accounts.accounts.find(a => a.default)?.signed_in) accounts = await api('/api/accounts/default', { provider: signed.id }).catch(() => accounts);
+  renderAccount();
+}
+function renderAccount() {
+  const list = (accounts?.accounts || []).filter(a => a.installed && a.id !== 'antigravity');
+  const show = view === 'chat' && !chat && list.length && !list.some(a => a.signed_in);
+  const sig = show ? JSON.stringify([accountBusy, list.map(a => [a.id, a.login])]) : '';
+  if (sig === accountSig) return; accountSig = sig;
+  $('#account').innerHTML = !show ? '' : `<div class="acct"><b>Connect your AI to start</b><p>Hive's agents work through your Claude or ChatGPT account. Sign in once on this Hive Server.</p>${list.map(a => {
+    const l = a.login && a.login.state !== 'signed_in' ? a.login : null, name = esc(a.label);
+    if (accountBusy === a.id) return `<div class="acct-row"><span class="spin"></span><span>Starting ${name} sign-in…</span></div>`;
+    if (l?.state === 'pending' && l.url) return `<div class="acct-row"><a class="btn primary" href="${esc(l.url)}" target="_blank" rel="noopener">Open ${name} sign-in</a>${l.code ? `<span>then enter <code>${esc(l.code)}</code></span>` : ''}</div>`
+      + (l.needs_code ? `<div class="add"><input id="code-${a.id}" placeholder="Paste the code from ${name}" autocomplete="off" aria-label="${name} sign-in code" onkeydown="if(event.key==='Enter'){event.preventDefault();accountCode('${a.id}')}"><button type="button" class="btn primary" onclick="accountCode('${a.id}')">Done</button></div>` : '');
+    return `<div class="acct-row"><button type="button" class="btn ${a.default ? 'primary' : ''}" onclick="accountLogin('${a.id}')">Sign in to ${name}</button>${l?.state === 'failed' ? `<span class="err">${esc(l.error || 'Sign-in did not complete.')}</span>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+async function accountLogin(id) {
+  accountBusy = id; renderAccount();
+  try { accounts = await api('/api/accounts/login', { provider: id }); } catch (e) { note(e.message); }
+  accountBusy = ''; renderAccount();
+}
+// The card sits inside the chat's form, so it has no form of its own: Enter and Done both land here.
+async function accountCode(id) {
+  const box = $(`#code-${id}`), code = box.value.trim(); if (!code) return box.focus();
+  try { accounts = await api('/api/accounts/code', { provider: id, code }); } catch (err) { return note(err.message); }
+  note(''); await checkAccounts(true);
+}
+
 async function tick() {
   try { state = await api('/api/state?view=dashboard'); renderSide(); renderTop(); } catch {}
-  refresh();
+  refresh(); checkAccounts();
 }
 async function start() {
   try { await api('/api/me'); }

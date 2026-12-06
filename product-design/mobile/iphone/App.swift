@@ -6,7 +6,7 @@ import Tailscale
 import UIKit
 import WebKit
 
-@objc(HiveDashboard) public final class Dashboard: UIViewController, WKNavigationDelegate {
+@objc(HiveDashboard) public final class Dashboard: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private(set) static var window: UIWindow?
     static var taps = 0
 
@@ -44,7 +44,10 @@ import WebKit
     }
 
     private let status = UILabel(), control = UILabel(), card = UIView(), actions = UIStackView()
-    private let signIn = UIButton(type: .system), reload = UIButton(type: .system), install = UIButton(type: .system)
+    private let signIn = UIButton(type: .system), reload = UIButton(type: .system), install = UIButton(type: .system), freeServer = UIButton(type: .system)
+    // No computer has to stay on: Oracle's Resource Manager builds the owner a free, always-on Hive Server in their own Oracle
+    // account from the stack on Releases (cloud/vm/terraform), and its Finish setup page signs it in to their Tailscale.
+    static let oracleDeploy = URL(string: "https://cloud.oracle.com/resourcemanager/stacks/create?zipUrl=https://github.com/agenticaiuw/hive/releases/download/latest/Hive-Oracle.zip")!
     private let web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     private var shown: URL?, page = "nothing yet"
 
@@ -85,16 +88,18 @@ import WebKit
         reload.configuration = r; reload.accessibilityLabel = "Reload"
         reload.addAction(UIAction { [weak self] _ in Dashboard.taps += 1; guard let self else { return }; self.shown = nil; Link.shared.retryNow(); self.refresh() }, for: .touchUpInside)
         Dashboard.pill(install, "Update Hive", primary: false)
+        Dashboard.pill(freeServer, "Set up a free server", primary: false)
+        freeServer.addAction(UIAction { [weak self] _ in self?.setUpFreeServer() }, for: .touchUpInside)
         install.addAction(UIAction { [weak self] _ in self?.updateHive() }, for: .touchUpInside)
-        for b in [install, signIn, reload] { b.setContentHuggingPriority(.required, for: .horizontal); b.setContentCompressionResistancePriority(.required, for: .horizontal) }
+        for b in [install, signIn, freeServer, reload] { b.setContentHuggingPriority(.required, for: .horizontal); b.setContentCompressionResistancePriority(.required, for: .horizontal) }
         let top = UIStackView(arrangedSubviews: [status, reload]); top.alignment = .center; top.spacing = 8
-        for v in [signIn, install, UIView()] { actions.addArrangedSubview(v) }; actions.spacing = 8
+        for v in [signIn, install, freeServer, UIView()] { actions.addArrangedSubview(v) }; actions.spacing = 8
         control.numberOfLines = 0; control.font = Dashboard.font(14); control.textColor = Dashboard.text; control.translatesAutoresizingMaskIntoConstraints = false
         card.backgroundColor = Dashboard.surface; card.layer.cornerRadius = 16; card.layer.borderWidth = 1; card.layer.borderColor = Dashboard.line.cgColor; card.addSubview(control)
         NSLayoutConstraint.activate([control.topAnchor.constraint(equalTo: card.topAnchor, constant: 12), control.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
             control.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14), control.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14)])
         let bar = UIStackView(arrangedSubviews: [top, actions, card]); bar.axis = .vertical; bar.spacing = 8
-        web.navigationDelegate = self; web.isOpaque = false; web.backgroundColor = .clear; web.scrollView.backgroundColor = .clear
+        web.navigationDelegate = self; web.uiDelegate = self; web.isOpaque = false; web.backgroundColor = .clear; web.scrollView.backgroundColor = .clear
         for v in [bar, web] { v.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(v) }
         let g = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: g.topAnchor), bar.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 16),
@@ -114,6 +119,14 @@ import WebKit
         }
     }
 
+    private func setUpFreeServer() {
+        guard presentedViewController == nil else { return }
+        let a = UIAlertController(title: "A free Hive Server", message: "Hive's agents need a computer that stays on. Oracle Cloud gives you one free, in your own Oracle account.\n\n1. Sign in to Oracle Cloud (or sign up; it asks for a card to verify you, and Always Free costs nothing).\n2. Tap Create, then wait for the job to finish.\n3. Tap \"Finish setting up Hive\" and sign in to Tailscale with the same account as this phone.\n\nThen come back here: Hive finds your server by itself.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Not now", style: .cancel))
+        a.addAction(UIAlertAction(title: "Open Oracle Cloud", style: .default) { _ in UIApplication.shared.open(Dashboard.oracleDeploy) })
+        present(a, animated: true)
+    }
+
     private func showNotice(_ title: String, _ message: String) {
         guard presentedViewController == nil else { return }
         let a = UIAlertController(title: title, message: message, preferredStyle: .alert)
@@ -124,7 +137,8 @@ import WebKit
         let link = Link.shared
         status.text = link.connected ? link.pairing?.host : link.summary; status.textColor = link.connected ? Dashboard.faint : Dashboard.muted
         signIn.isHidden = Tailnet.shared.loginURL == nil || Tailnet.shared.running
-        install.isHidden = link.update == nil; actions.isHidden = signIn.isHidden && install.isHidden
+        install.isHidden = link.update == nil; freeServer.isHidden = !Tailnet.shared.running || link.pairing != nil
+        actions.isHidden = signIn.isHidden && install.isHidden && freeServer.isHidden
         control.text = link.control; card.isHidden = link.calls != nil || link.control.isEmpty
         guard let p = Link.shared.pairing, Tailnet.shared.running, shown != p.dashboard else { return }
         web.configuration.websiteDataStore.proxyConfigurations = Tailnet.shared.proxy.map { [$0] } ?? []
@@ -133,7 +147,15 @@ import WebKit
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { reload.configuration?.showsActivityIndicator = false; page = "loaded \(webView.url?.host ?? "the probe's page")" }
+    // Sign-in pages the dashboard links to (Claude, ChatGPT) open in Safari: the web view stays on the Hive Server.
+    public func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url, ["https", "http"].contains(url.scheme ?? "") { UIApplication.shared.open(url) }
+        return nil
+    }
     public func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if action.navigationType == .linkActivated, let url = action.request.url, url.scheme == "https", url.host != shown?.host {
+            decisionHandler(.cancel); UIApplication.shared.open(url); return
+        }
         guard let url = action.request.url, url.scheme == "itms-services" else { decisionHandler(.allow); return }
         decisionHandler(.cancel)
         UIApplication.shared.open(url, options: [:]) { [weak self] ok in if !ok { self?.showNotice("Couldn't open the installer", "iOS couldn't open the Hive install link.") } }

@@ -92,22 +92,30 @@ git clone "$REPO_URL" "$REPO_DIR"
 cd "$TF_DIR"
 
 # These values are written locally and should not be committed.
-read -r -p "Enter availability domain: " AVAILABILITY_DOMAIN
-read -r -p "Enter the ARM-compatible image OCID: " IMAGE_OCID
-read -r -p "Path to your SSH public key: " SSH_KEY_PATH
-read -r -p "SSH source CIDR (your public IP with /32 is recommended): " SSH_CIDR
+# The image and availability domain are looked up by Terraform; SSH is optional (Hive is reached over Tailscale).
+TENANCY_OCID="${OCI_TENANCY:-}"
+[[ -n "$TENANCY_OCID" ]] || read -r -p "Enter your tenancy OCID: " TENANCY_OCID
+read -r -p "AI for Hive's agents, claude or codex [claude]: " AI
+read -r -p "Path to an SSH public key (optional, Enter to skip): " SSH_KEY_PATH
+SSH_PUBLIC_KEY=""
+SSH_CIDR=""
+if [[ -n "$SSH_KEY_PATH" ]]; then
+  [[ -r "$SSH_KEY_PATH" ]] || die "Cannot read SSH public key: $SSH_KEY_PATH"
+  SSH_PUBLIC_KEY="$(cat "$SSH_KEY_PATH")"
+  read -r -p "SSH source CIDR (your public IP with /32 is recommended): " SSH_CIDR
+fi
 
-[[ -r "$SSH_KEY_PATH" ]] || die "Cannot read SSH public key: $SSH_KEY_PATH"
-SSH_PUBLIC_KEY="$(cat "$SSH_KEY_PATH")"
-
+# These values are written locally and should not be committed.
 umask 077
 cat >terraform.tfvars <<EOF
-region              = "$REGION"
-compartment_ocid     = "$COMPARTMENT_OCID"
-availability_domain = "$AVAILABILITY_DOMAIN"
-image_ocid           = "$IMAGE_OCID"
-ssh_public_key       = "$SSH_PUBLIC_KEY"
-ssh_ingress_cidr     = "$SSH_CIDR"
+region           = "$REGION"
+tenancy_ocid     = "$TENANCY_OCID"
+compartment_ocid = "$COMPARTMENT_OCID"
+ai               = "${AI:-claude}"
+ssh_public_key   = "$SSH_PUBLIC_KEY"
+ssh_ingress_cidr = "$SSH_CIDR"
+oci_auth         = "SecurityToken"
+oci_profile      = "$PROFILE"
 EOF
 
 terraform init
@@ -119,4 +127,6 @@ read -r -p "Apply this exact plan? Type 'yes' to continue: " APPROVE
 [[ "$APPROVE" == "yes" ]] || die "Not applying. The plan file remains at $TF_DIR/club-vm.tfplan."
 
 terraform apply club-vm.tfplan
-terraform output
+printf '\nHive is installing itself on the VM. Open this link to finish (sign it in to your Tailscale account):\n'
+terraform output -raw setup_url
+echo

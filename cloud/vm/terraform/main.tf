@@ -1,42 +1,99 @@
-variable "region"       { type = string }
-variable "availability_domain" { type = string }
-variable "image_ocid"   { type = string }
-variable "ssh_public_key" { type = string }
+# Hive Server on an Oracle Cloud Always Free VM, in the owner's own tenancy.
+# One click: the "Deploy to Oracle Cloud" link (Hive-Oracle.zip on Releases, schema.yaml for its form) runs this in Oracle's
+# Resource Manager, which fills in tenancy, compartment and region. bootstrap.py installs Hive on first boot, and the stack's
+# "Finish setup" button (setup_url) opens a private page where the owner signs the server in to their Tailscale account.
+# provision.sh runs the same configuration from Oracle Cloud Shell.
+
+terraform {
+  required_providers {
+    oci    = { source = "oracle/oci" }
+    random = { source = "hashicorp/random" }
+  }
+}
+
+variable "tenancy_ocid" { type = string }
+variable "compartment_ocid" { type = string }
+variable "region" { type = string }
+
+variable "ai" {
+  type        = string
+  default     = "claude"
+  description = "The AI Hive's agents start with: claude (Claude Code) or codex (ChatGPT). Both are installed."
+}
+variable "availability_domain" {
+  type    = string
+  default = ""
+}
+# Always Free covers 2 OCPUs and 12 GB of Arm (A1) in total, across every A1 VM in the tenancy.
+variable "ocpus" {
+  type    = number
+  default = 2
+}
+variable "memory_in_gbs" {
+  type    = number
+  default = 12
+}
+variable "ssh_public_key" {
+  type    = string
+  default = ""
+}
 variable "ssh_ingress_cidr" {
   type        = string
-  description = "Your public IP/CIDR for SSH, e.g. 203.0.113.10/32"
+  default     = ""
+  description = "Leave empty for no SSH. Otherwise your public IP/CIDR, e.g. 203.0.113.10/32"
+}
+# Cloud Shell (provision.sh) signs in with a session token; Resource Manager signs in by itself.
+variable "oci_auth" {
+  type    = string
+  default = null
+}
+variable "oci_profile" {
+  type    = string
+  default = null
 }
 
 provider "oci" {
   region              = var.region
-  auth                = "SecurityToken"
-  config_file_profile = "DEFAULT"
+  auth                = var.oci_auth
+  config_file_profile = var.oci_profile
 }
 
 data "oci_identity_availability_domains" "ads" {
-  compartment_id = var.compartment_ocid
+  compartment_id = var.tenancy_ocid
 }
 
-variable "compartment_ocid" { type = string }
+data "oci_core_images" "ubuntu" {
+  compartment_id           = var.compartment_ocid
+  operating_system         = "Canonical Ubuntu"
+  operating_system_version = "24.04"
+  shape                    = "VM.Standard.A1.Flex"
+  sort_by                  = "TIMECREATED"
+  sort_order               = "DESC"
+}
 
-resource "oci_core_vcn" "club" {
+resource "random_password" "claim" {
+  length  = 32
+  special = false
+}
+
+resource "oci_core_vcn" "hive" {
   compartment_id = var.compartment_ocid
-  display_name   = "club-vcn"
+  display_name   = "hive-vcn"
   cidr_block     = "10.0.0.0/16"
-  dns_label      = "clubvcn"
+  dns_label      = "hivevcn"
 }
 
 resource "oci_core_internet_gateway" "igw" {
   compartment_id = var.compartment_ocid
-  vcn_id         = oci_core_vcn.club.id
-  display_name   = "club-igw"
+  vcn_id         = oci_core_vcn.hive.id
+  display_name   = "hive-igw"
   enabled        = true
 }
 
 resource "oci_core_route_table" "public" {
   compartment_id = var.compartment_ocid
-  vcn_id         = oci_core_vcn.club.id
-  display_name   = "club-public-routes"
+  vcn_id         = oci_core_vcn.hive.id
+  display_name   = "hive-public-routes"
 
   route_rules {
     network_entity_id = oci_core_internet_gateway.igw.id
@@ -47,29 +104,42 @@ resource "oci_core_route_table" "public" {
 
 resource "oci_core_security_list" "public" {
   compartment_id = var.compartment_ocid
-  vcn_id         = oci_core_vcn.club.id
-  display_name   = "club-public-security"
+  vcn_id         = oci_core_vcn.hive.id
+  display_name   = "hive-public-security"
 
   egress_security_rules {
     destination = "0.0.0.0/0"
     protocol    = "all"
   }
 
+  # The one-time setup page (bootstrap.py closes it once the server is on Tailscale). Everything after that,
+  # dashboard included, is reached only over Tailscale, which needs no inbound ports.
   ingress_security_rules {
-    source   = var.ssh_ingress_cidr
+    source   = "0.0.0.0/0"
     protocol = "6"
-
     tcp_options {
-      min = 22
-      max = 22
+      min = 80
+      max = 80
+    }
+  }
+
+  dynamic "ingress_security_rules" {
+    for_each = var.ssh_ingress_cidr == "" ? [] : [var.ssh_ingress_cidr]
+    content {
+      source   = ingress_security_rules.value
+      protocol = "6"
+      tcp_options {
+        min = 22
+        max = 22
+      }
     }
   }
 }
 
 resource "oci_core_subnet" "public" {
   compartment_id             = var.compartment_ocid
-  vcn_id                     = oci_core_vcn.club.id
-  display_name               = "club-public-subnet"
+  vcn_id                     = oci_core_vcn.hive.id
+  display_name               = "hive-public-subnet"
   cidr_block                 = "10.0.1.0/24"
   route_table_id             = oci_core_route_table.public.id
   security_list_ids          = [oci_core_security_list.public.id]
@@ -77,33 +147,43 @@ resource "oci_core_subnet" "public" {
   dns_label                  = "public"
 }
 
-resource "oci_core_instance" "vm" {
+resource "oci_core_instance" "hive" {
   compartment_id      = var.compartment_ocid
-  availability_domain = var.availability_domain
-  display_name        = "club-a1-vm"
+  availability_domain = var.availability_domain != "" ? var.availability_domain : data.oci_identity_availability_domains.ads.availability_domains[0].name
+  display_name        = "hive-server"
   shape               = "VM.Standard.A1.Flex"
 
   shape_config {
-    ocpus         = 2
-    memory_in_gbs = 12
+    ocpus         = var.ocpus
+    memory_in_gbs = var.memory_in_gbs
   }
 
   source_details {
     source_type = "image"
-    source_id   = var.image_ocid
+    source_id   = data.oci_core_images.ubuntu.images[0].id
   }
 
   create_vnic_details {
     subnet_id        = oci_core_subnet.public.id
     assign_public_ip = true
-    hostname_label   = "cluba1"
+    hostname_label   = "hive"
   }
 
-  metadata = {
-    ssh_authorized_keys = var.ssh_public_key
-  }
+  metadata = merge(
+    {
+      user_data  = base64encode(file("${path.module}/bootstrap.py"))
+      hive_claim = random_password.claim.result
+      hive_ai    = var.ai
+    },
+    var.ssh_public_key == "" ? {} : { ssh_authorized_keys = var.ssh_public_key },
+  )
+}
+
+output "setup_url" {
+  value     = "http://${oci_core_instance.hive.public_ip}/${random_password.claim.result}"
+  sensitive = false
 }
 
 output "public_ip" {
-  value = oci_core_instance.vm.public_ip
+  value = oci_core_instance.hive.public_ip
 }

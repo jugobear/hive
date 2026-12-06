@@ -48,7 +48,11 @@ Hive runs wherever its server runs, so a laptop that sleeps pauses your agents. 
 curl -fLo hive-server https://github.com/agenticaiuw/hive/releases/download/latest/hive-server-linux-$(uname -m) && chmod +x hive-server && sudo ./hive-server
 ```
 
-It runs as its own `hive` user, never root. A Mac or PC that's only a server can use [Hive-Server.dmg](https://github.com/agenticaiuw/hive/releases/download/latest/Hive-Server.dmg) or [hive-server-windows.exe](https://github.com/agenticaiuw/hive/releases/download/latest/hive-server-windows.exe).
+It runs as its own `hive` user, never root.
+
+**Free, with no computer at all:** [Deploy to Oracle Cloud](https://cloud.oracle.com/resourcemanager/stacks/create?zipUrl=https://github.com/agenticaiuw/hive/releases/download/latest/Hive-Oracle.zip) builds you an always-on Hive Server on an Always Free VM in your own Oracle account. The iPhone app's **Set up a free server** button opens the same link. Sign in to Oracle, tap **Create**, then **Finish setting up Hive** and sign in to Tailscale with your phone's account. Your phone finds the server by itself, and its dashboard asks you to sign in to Claude or ChatGPT. See [cloud/vm](cloud/vm/readme.md).
+
+A Mac or PC that's only a server can use [Hive-Server.dmg](https://github.com/agenticaiuw/hive/releases/download/latest/Hive-Server.dmg) or [hive-server-windows.exe](https://github.com/agenticaiuw/hive/releases/download/latest/hive-server-windows.exe).
 
 ### Move your Hive Server to another device
 

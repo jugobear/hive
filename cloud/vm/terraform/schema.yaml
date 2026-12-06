@@ -1,0 +1,80 @@
+# The form Oracle's Resource Manager shows for main.tf ("Deploy to Oracle Cloud"): pick an AI, tap Create, then Finish setup.
+title: Hive Server (Always Free)
+description: Your own Hive Server on a free Oracle Cloud VM, always on, so Hive works from your phone while your computer sleeps.
+informationalText: When the job finishes, tap "Finish setting up Hive" and sign the server in to the same Tailscale account as your phone. Setup takes a few minutes.
+schemaVersion: 1.1.0
+version: "20190304"
+locale: "en"
+
+variableGroups:
+  - title: Hive
+    variables:
+      - ${ai}
+  - title: Advanced
+    variables:
+      - ${availability_domain}
+      - ${ocpus}
+      - ${memory_in_gbs}
+      - ${ssh_public_key}
+      - ${ssh_ingress_cidr}
+  - title: Filled in by Oracle
+    visible: false
+    variables:
+      - ${tenancy_ocid}
+      - ${compartment_ocid}
+      - ${region}
+      - ${oci_auth}
+      - ${oci_profile}
+
+variables:
+  ai:
+    type: enum
+    enum:
+      - claude
+      - codex
+    default: claude
+    required: true
+    title: AI
+    description: claude = Claude Code (Claude account), codex = Codex (ChatGPT account). You sign in from Hive's dashboard after setup; you can switch later.
+  availability_domain:
+    type: oci:identity:availabilitydomain:name
+    dependsOn:
+      compartmentId: ${tenancy_ocid}
+    required: false
+    title: Availability domain
+    description: If Oracle says it's out of capacity, pick another one and apply again.
+  ocpus:
+    type: number
+    minimum: 1
+    maximum: 4
+    default: 2
+    title: OCPUs
+    description: Always Free covers 2 Arm OCPUs in total across your account.
+  memory_in_gbs:
+    type: number
+    minimum: 6
+    maximum: 24
+    default: 12
+    title: Memory (GB)
+    description: Always Free covers 12 GB in total across your account.
+  ssh_public_key:
+    type: oci:core:ssh:publickey
+    required: false
+    title: SSH public key (optional)
+  ssh_ingress_cidr:
+    type: string
+    required: false
+    title: SSH from (optional)
+    description: Your public IP/CIDR, e.g. 203.0.113.10/32. Leave empty to keep SSH closed.
+
+outputs:
+  setup_url:
+    type: link
+    title: Finish setup
+    displayText: Finish setting up Hive
+  public_ip:
+    type: copyableString
+    title: Public IP
+    visible: false
+
+primaryOutputButton: ${setup_url}

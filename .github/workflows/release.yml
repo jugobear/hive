@@ -145,6 +145,9 @@ jobs:
           (cd cloud/tailnet && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o ../../automation/browser/tailnet.wasm .)
           cp "$(go env GOROOT)"/*/wasm/wasm_exec.js automation/browser/wasm_exec.js
       - run: cp product-design/browser/* product-design/inter.woff2 automation/browser/ && cd automation/browser && zip -qr ../../out/Hive-Browser.zip . -x '.*' 'browser.test.cjs' 'SPECS.md'
+      # The free Oracle Cloud server, as one Resource Manager stack: the app's and dashboard's "Deploy to Oracle Cloud" link
+      # (cloud.oracle.com/resourcemanager/stacks/create?zipUrl=…/Hive-Oracle.zip) opens it, files at the zip's root.
+      - run: cd cloud/vm/terraform && zip -q ../../../out/Hive-Oracle.zip main.tf schema.yaml bootstrap.py
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
