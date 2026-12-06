@@ -68,6 +68,24 @@ data "oci_identity_availability_domains" "ads" {
   compartment_id = var.tenancy_ocid
 }
 
+# The AMD micro is only offered in some availability domains: use the first one that has the chosen shape.
+data "oci_core_shapes" "ad" {
+  for_each            = toset([for ad in data.oci_identity_availability_domains.ads.availability_domains : ad.name])
+  compartment_id      = var.compartment_ocid
+  availability_domain = each.value
+  filter {
+    name   = "name"
+    values = [var.shape]
+  }
+}
+
+locals {
+  shape_ads = sort([for ad, s in data.oci_core_shapes.ad : ad if length(s.shapes) > 0])
+  ad = var.availability_domain != "" ? var.availability_domain : (
+    length(local.shape_ads) > 0 ? local.shape_ads[0] : data.oci_identity_availability_domains.ads.availability_domains[0].name
+  )
+}
+
 data "oci_core_images" "ubuntu" {
   compartment_id           = var.compartment_ocid
   operating_system         = "Canonical Ubuntu"
@@ -155,7 +173,7 @@ resource "oci_core_subnet" "public" {
 
 resource "oci_core_instance" "hive" {
   compartment_id      = var.compartment_ocid
-  availability_domain = var.availability_domain != "" ? var.availability_domain : data.oci_identity_availability_domains.ads.availability_domains[0].name
+  availability_domain = local.ad
   display_name        = "hive-server"
   shape               = var.shape
 
