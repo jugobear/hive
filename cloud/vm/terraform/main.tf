@@ -71,7 +71,7 @@ data "oci_core_images" "ubuntu" {
   sort_order               = "DESC"
 }
 
-resource "random_password" "claim" {
+resource "random_string" "claim" {
   length  = 32
   special = false
 }
@@ -172,16 +172,16 @@ resource "oci_core_instance" "hive" {
   metadata = merge(
     {
       user_data  = base64encode(file("${path.module}/bootstrap.py"))
-      hive_claim = random_password.claim.result
+      hive_claim = random_string.claim.result
       hive_ai    = var.ai
     },
     var.ssh_public_key == "" ? {} : { ssh_authorized_keys = var.ssh_public_key },
   )
 }
 
+# The token is the setup page's only lock, and the owner needs it in this link, so it's a plain (not sensitive) value.
 output "setup_url" {
-  value     = "http://${oci_core_instance.hive.public_ip}/${random_password.claim.result}"
-  sensitive = false
+  value = "http://${oci_core_instance.hive.public_ip}/${random_string.claim.result}"
 }
 
 output "public_ip" {
