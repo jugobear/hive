@@ -75,7 +75,19 @@ def codex():
     os.replace(f"{BIN}/codex.part", f"{BIN}/codex")
 
 
+def swap():
+    # The 1 GB AMD micro needs room for Hive Server plus a Claude Code or Codex run.
+    mem = int(open("/proc/meminfo").read().split()[1])
+    if mem > 3 << 20 or os.path.exists("/swapfile"):
+        return
+    for c in (["fallocate", "-l", "4G", "/swapfile"], ["chmod", "600", "/swapfile"], ["mkswap", "/swapfile"], ["swapon", "/swapfile"]):
+        subprocess.run(c, capture_output=True)
+    with open("/etc/fstab", "a") as f:
+        f.write("/swapfile none swap sw 0 0\n")
+
+
 def install(engine):
+    swap()
     os.makedirs(BIN, exist_ok=True)
     status["step"] = "Downloading Hive Server…"
     get(f"{RELEASES}/hive-server-linux-{ARCH}", f"{BIN}/hive-server")

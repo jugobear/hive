@@ -16,7 +16,7 @@ What's in `terraform/`:
 
 Things people may hit:
 
-- *Out of capacity* when creating the VM: pick another availability domain under **Advanced** and apply again, or retry later. Upgrading the account to Pay As You Go (it stays free within Always Free limits) makes capacity much easier to get.
+- *Out of host capacity* when creating the VM: Arm (A1) VMs are often sold out on free accounts. Pick another availability domain under **Advanced** and apply again, or set **VM** to `VM.Standard.E2.1.Micro`, the other Always Free VM (AMD, 1 GB, given 4 GB of swap by `bootstrap.py`), which is almost always available. Upgrading to Pay As You Go also helps, but free-trial accounts can't be charged at all, so the micro is the no-risk route.
 - Always Free covers 2 Arm OCPUs and 12 GB in total. If the tenancy already runs A1 VMs, lower OCPUs and memory under **Advanced**, or the extra is billed.
 
 ## Terraform from Cloud Shell

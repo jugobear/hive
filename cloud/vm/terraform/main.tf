@@ -24,6 +24,12 @@ variable "availability_domain" {
   type    = string
   default = ""
 }
+# Both shapes are Always Free. Arm (A1) is the roomy one but is often out of capacity; the AMD micro (1 GB, two per
+# tenancy) is nearly always available, and bootstrap.py gives it swap so Hive and one agent fit.
+variable "shape" {
+  type    = string
+  default = "VM.Standard.A1.Flex"
+}
 # Always Free covers 2 OCPUs and 12 GB of Arm (A1) in total, across every A1 VM in the tenancy.
 variable "ocpus" {
   type    = number
@@ -66,7 +72,7 @@ data "oci_core_images" "ubuntu" {
   compartment_id           = var.compartment_ocid
   operating_system         = "Canonical Ubuntu"
   operating_system_version = "24.04"
-  shape                    = "VM.Standard.A1.Flex"
+  shape                    = var.shape
   sort_by                  = "TIMECREATED"
   sort_order               = "DESC"
 }
@@ -151,11 +157,14 @@ resource "oci_core_instance" "hive" {
   compartment_id      = var.compartment_ocid
   availability_domain = var.availability_domain != "" ? var.availability_domain : data.oci_identity_availability_domains.ads.availability_domains[0].name
   display_name        = "hive-server"
-  shape               = "VM.Standard.A1.Flex"
+  shape               = var.shape
 
-  shape_config {
-    ocpus         = var.ocpus
-    memory_in_gbs = var.memory_in_gbs
+  dynamic "shape_config" {
+    for_each = var.shape == "VM.Standard.A1.Flex" ? [1] : []
+    content {
+      ocpus         = var.ocpus
+      memory_in_gbs = var.memory_in_gbs
+    }
   }
 
   source_details {

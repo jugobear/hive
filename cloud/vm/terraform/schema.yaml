@@ -10,6 +10,7 @@ variableGroups:
   - title: Hive
     variables:
       - ${ai}
+      - ${shape}
   - title: Advanced
     variables:
       - ${availability_domain}
@@ -36,6 +37,15 @@ variables:
     required: true
     title: AI
     description: claude = Claude Code (Claude account), codex = Codex (ChatGPT account). You sign in from Hive's dashboard after setup; you can switch later.
+  shape:
+    type: enum
+    enum:
+      - VM.Standard.A1.Flex
+      - VM.Standard.E2.1.Micro
+    default: VM.Standard.A1.Flex
+    required: true
+    title: VM (both are Always Free)
+    description: A1.Flex is Arm with 2 CPUs and 12 GB, often out of capacity. If Oracle says "Out of host capacity" in every availability domain, pick E2.1.Micro (AMD, 1 GB), which is almost always available.
   availability_domain:
     type: oci:identity:availabilitydomain:name
     dependsOn:
